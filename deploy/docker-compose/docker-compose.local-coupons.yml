@@ -1,0 +1,22 @@
+# Local override: run orders and front-end from images built from local source
+# (coupon feature, branch code0/coupon-system). Everything else uses docker-compose.yml as published.
+#
+# Build the images first:
+#   orders:    mvn -DskipTests package, then docker build --platform linux/amd64 -t sockshop-local/orders:coupons <docker/orders + target/orders.jar>
+#   front-end: docker build --platform linux/amd64 -t sockshop-local/front-end:coupons .
+#
+# Run (load generator left out):
+#   docker compose -f docker-compose.yml -f docker-compose.local-coupons.yml up -d \
+#     front-end edge-router catalogue catalogue-db carts carts-db orders orders-db shipping \
+#     queue-master rabbitmq payment user user-db
+# Shop: http://localhost   Verify: ./coupon-smoke-test.sh http://localhost
+
+version: '2'
+
+services:
+  front-end:
+    image: sockshop-local/front-end:coupons
+    platform: linux/amd64
+  orders:
+    image: sockshop-local/orders:coupons
+    platform: linux/amd64
