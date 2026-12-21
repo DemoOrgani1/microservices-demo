@@ -87,6 +87,9 @@ if [ "$STATUS" = "200" ] || [ "$STATUS" = "406" ]; then pass "orders service ans
   echo "== $FAILS check(s) FAILED"; exit 1
 fi
 
+# The numbers below are for a non-member: make sure Premium (10% off, free shipping) is off.
+req DELETE /membership
+
 # --- 4. One pair of Colourful ($18.00): FIVEOFF below minimum, SAVE10 gives 10% ---------------
 req DELETE /cart
 req POST /cart "{\"id\":\"$COLOURFUL\"}"

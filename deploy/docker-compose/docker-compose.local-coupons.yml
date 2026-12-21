@@ -1,15 +1,17 @@
-# Local override: run orders and front-end from images built from local source
-# (coupon feature, branch code0/coupon-system). Everything else uses docker-compose.yml as published.
+# Local override: run orders, front-end and catalogue from images built from local source
+# (coupons, Premium membership and inventory). Everything else uses docker-compose.yml as published.
 #
 # Build the images first:
 #   orders:    mvn -DskipTests package, then docker build --platform linux/amd64 -t sockshop-local/orders:coupons <docker/orders + target/orders.jar>
 #   front-end: docker build --platform linux/amd64 -t sockshop-local/front-end:coupons .
+#   catalogue: docker build --platform linux/amd64 -f docker/catalogue/Dockerfile -t sockshop-local/catalogue:inventory .
 #
 # Run (load generator left out):
 #   docker compose -f docker-compose.yml -f docker-compose.local-coupons.yml up -d \
 #     front-end edge-router catalogue catalogue-db carts carts-db orders orders-db shipping \
 #     queue-master rabbitmq payment user user-db
-# Shop: http://localhost   Verify: ./coupon-smoke-test.sh http://localhost
+# Shop: http://localhost
+# Verify: ./coupon-smoke-test.sh, ./premium-smoke-test.sh, ./inventory-smoke-test.sh  (each with http://localhost)
 
 version: '2'
 
@@ -20,3 +22,16 @@ services:
   orders:
     image: sockshop-local/orders:coupons
     platform: linux/amd64
+    environment:
+      # Kept from docker-compose.yml (environment lists are replaced, not merged, by an override).
+      - JAVA_OPTS=-Xms64m -Xmx128m -XX:+UseG1GC -Djava.security.egd=file:/dev/urandom -Dspring.zipkin.enabled=false
+      # Local shop only: dispatch orders 2 minutes after they're placed (default 30) so it can be seen quickly.
+      # Shoppers here therefore have 2 minutes to cancel.
+      - DISPATCH_WINDOW_SECONDS=120
+      - DISPATCH_INTERVAL_MS=15000
+  catalogue:
+    image: sockshop-local/catalogue:inventory
+    platform: linux/amd64
+    # The source Dockerfile defaults to -port=8080; the rest of the shop calls catalogue on port 80,
+    # as the published image does.
+    command: ["/app", "-port=80"]
