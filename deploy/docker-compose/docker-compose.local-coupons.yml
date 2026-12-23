@@ -1,17 +1,25 @@
-# Local override: run orders, front-end and catalogue from images built from local source
-# (coupons, Premium membership and inventory). Everything else uses docker-compose.yml as published.
+# Local override: run orders, front-end, catalogue, payment and carts from images built from local source
+# (coupons, Premium membership, inventory, refunds and wishlists). Everything else uses docker-compose.yml as published.
 #
 # Build the images first:
 #   orders:    mvn -DskipTests package, then docker build --platform linux/amd64 -t sockshop-local/orders:coupons <docker/orders + target/orders.jar>
 #   front-end: docker build --platform linux/amd64 -t sockshop-local/front-end:coupons .
 #   catalogue: docker build --platform linux/amd64 -f docker/catalogue/Dockerfile -t sockshop-local/catalogue:inventory .
+#   payment:   docker build --platform linux/amd64 -f docker/payment/Dockerfile -t sockshop-local/payment:refunds .
+#   carts:     mvn -q -DskipTests package, then
+#              docker build --platform linux/amd64 -f docker/carts/Dockerfile -t sockshop-local/carts:wishlist target
+#
+# To redeploy one service without touching the databases (they have no named volumes, so never `down`):
+#   docker compose -f docker-compose.yml -f docker-compose.local-coupons.yml up -d --no-deps carts front-end
 #
 # Run (load generator left out):
 #   docker compose -f docker-compose.yml -f docker-compose.local-coupons.yml up -d \
 #     front-end edge-router catalogue catalogue-db carts carts-db orders orders-db shipping \
 #     queue-master rabbitmq payment user user-db
 # Shop: http://localhost
-# Verify: ./coupon-smoke-test.sh, ./premium-smoke-test.sh, ./inventory-smoke-test.sh  (each with http://localhost)
+# Verify: ./coupon-smoke-test.sh, ./premium-smoke-test.sh, ./inventory-smoke-test.sh, ./wishlist-smoke-test.sh,
+#         ./returns-smoke-test.sh (each with http://localhost)
+# Staff returns page: http://localhost/staff-returns.html (password STAFF_PASSWORD below; local only).
 
 version: '2'
 
@@ -19,6 +27,12 @@ services:
   front-end:
     image: sockshop-local/front-end:coupons
     platform: linux/amd64
+    environment:
+      # Local shop only: the staff returns page (/staff-returns.html) password, and the internal token front-end
+      # sends to orders for staff actions. Change both (and keep INTERNAL_TOKEN identical on front-end, orders and
+      # catalogue) for any real deployment.
+      - STAFF_PASSWORD=local-staff-password
+      - INTERNAL_TOKEN=local-internal-token
   orders:
     image: sockshop-local/orders:coupons
     platform: linux/amd64
@@ -29,9 +43,33 @@ services:
       # Shoppers here therefore have 2 minutes to cancel.
       - DISPATCH_WINDOW_SECONDS=120
       - DISPATCH_INTERVAL_MS=15000
+      # Local shop only: retry pending refunds every 15 s (default 60 s) so a retry can be seen quickly.
+      - REFUND_RETRY_INTERVAL_MS=15000
+      # Local shop only: finish interrupted return work every 15 s (default 60 s).
+      - RETURNS_RECONCILE_INTERVAL_MS=15000
+      # Local only, see front-end: required on ship/deliver/receive-return and sent to catalogue's restock.
+      - INTERNAL_TOKEN=local-internal-token
+      # Fixed exchange rates (units per US dollar); prices are stored in USD. Set real rates here.
+      - CURRENCY_RATE_EUR=0.92
+      - CURRENCY_RATE_GBP=0.79
+      - CURRENCY_RATE_INR=83.00
+  payment:
+    # Payment built from local source: adds refunds (POST /paymentRefund).
+    image: sockshop-local/payment:refunds
+    platform: linux/amd64
+    # The source Dockerfile defaults to -port=8080; orders calls payment on port 80, as the published image does.
+    command: ["/app", "-port=80"]
+  carts:
+    # Carts built from local source: adds wishlists (/wishlists/{customerId}). No environment key here, so
+    # docker-compose.yml's JAVA_OPTS still applies (an override would replace the whole list).
+    image: sockshop-local/carts:wishlist
+    platform: linux/amd64
   catalogue:
     image: sockshop-local/catalogue:inventory
     platform: linux/amd64
+    environment:
+      # Local only, see front-end: required on POST /stock/restock.
+      - INTERNAL_TOKEN=local-internal-token
     # The source Dockerfile defaults to -port=8080; the rest of the shop calls catalogue on port 80,
     # as the published image does.
     command: ["/app", "-port=80"]
